@@ -1,5 +1,16 @@
 # Changelog
 
+# [0.15.3](https://github.com/goliatone/go-services/compare/v0.15.2...v0.15.3) - (2026-12-22)
+
+## Fixes
+
+- Stop retrying a refresh when the active credential is missing or the OAuth endpoint rejects the grant. Preserve retries for temporary provider errors, including HTTP 408, 429 and 5xx responses.
+- Preserve the original OAuth error code and HTTP status even when the provider supplies a description. Keep cancelled or failed database reads distinct from a missing credential.
+
+## Compatibility
+
+Existing service interfaces, public error formats and dependency versions are unchanged. No database migration is required. Callers can use `errors.Is` with `core.ErrActiveCredentialNotFound` and `core.ErrOAuthInvalidGrant`, or `errors.As` with `*core.OAuthTokenError`. Custom error mappers should preserve the original cause.
+
 # [0.15.2](https://github.com/goliatone/go-services/compare/v0.15.1...v0.15.2) - (2026-11-15)
 
 ## Fixes
