@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"strings"
@@ -107,6 +108,43 @@ func TestServiceErrorMapper_AssignsStableCodes(t *testing.T) {
 	}
 	if mapped.Category != goerrors.CategoryConflict {
 		t.Fatalf("expected conflict category, got %q", mapped.Category)
+	}
+}
+
+func TestServiceErrorMapper_PreservesCredentialCausesAndPublicOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cause    error
+		sentinel error
+	}{
+		{"no credential", fmt.Errorf("sqlstore: %w for connection %q", ErrActiveCredentialNotFound, "test"), ErrActiveCredentialNotFound},
+		{"bad input", &OAuthTokenError{Code: "invalid_grant", StatusCode: 400, Description: "refresh token is invalid"}, ErrOAuthInvalidGrant},
+		{"auth mapper", &OAuthTokenError{Code: "invalid_grant", StatusCode: 400, Description: "token expired"}, ErrOAuthInvalidGrant},
+		{"unknown description", &OAuthTokenError{Code: "invalid_grant", StatusCode: 400, Description: "private diagnostic"}, ErrOAuthInvalidGrant},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := fmt.Errorf("wrapped: %w", tc.cause)
+			legacy := serviceErrorMapper(stderrors.New(err.Error()))
+			mapped := serviceErrorMapper(err)
+			if !stderrors.Is(mapped, tc.sentinel) || !stderrors.Is(mapped, tc.cause) {
+				t.Fatal("lost original credential error")
+			}
+			if mapped.Category != legacy.Category || mapped.Code != legacy.Code || mapped.TextCode != legacy.TextCode ||
+				mapped.Message != legacy.Message || mapped.Error() != legacy.Error() {
+				t.Fatal("changed existing service error classification or message")
+			}
+			before, encodeErr := json.Marshal(legacy)
+			if encodeErr != nil {
+				t.Fatal(encodeErr)
+			}
+			after, encodeErr := json.Marshal(mapped)
+			if encodeErr != nil {
+				t.Fatal(encodeErr)
+			}
+			if string(before) != string(after) || strings.Contains(string(after), "private diagnostic") {
+				t.Fatalf("unexpected public error: %s", after)
+			}
+		})
 	}
 }
 

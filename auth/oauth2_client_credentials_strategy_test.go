@@ -3,7 +3,9 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +14,30 @@ import (
 
 	"github.com/goliatone/go-services/core"
 )
+
+func TestOAuth2ClientCredentialsTokenError(t *testing.T) {
+	for _, tt := range []struct {
+		status       int
+		body, detail string
+		invalidGrant bool
+	}{
+		{400, `{"error":"invalid_grant","error_description":"no longer valid"}`, " (400): no longer valid", true},
+		{200, `{"error":"invalid_grant"}`, ": invalid_grant", true},
+		{401, `{"error":"invalid_client","error_description":"invalid_grant"}`, " (401): invalid_grant", false},
+	} {
+		_, err := decodeClientCredentialsResponse(&http.Response{
+			StatusCode: tt.status, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(tt.body)),
+		})
+		token, ok := errors.AsType[*core.OAuthTokenError](err)
+		if !ok || token.StatusCode != tt.status || errors.Is(err, core.ErrOAuthInvalidGrant) != tt.invalidGrant {
+			t.Fatalf("unexpected error for HTTP %d: %v", tt.status, err)
+		}
+		if got := err.Error(); got != "auth: oauth2 client credentials token endpoint error"+tt.detail {
+			t.Fatalf("unexpected token error text: %q", got)
+		}
+	}
+}
 
 func TestOAuth2ClientCredentialsStrategy_CacheAndRenew(t *testing.T) {
 	now := time.Date(2026, 2, 13, 15, 0, 0, 0, time.UTC)

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -179,6 +180,18 @@ func isUnrecoverableRefreshError(err error) bool {
 	if err == nil {
 		return false
 	}
+	// A transient endpoint failure can mention expired credentials in its description.
+	if token, ok := errors.AsType[*OAuthTokenError](err); ok && token != nil && token.isTransient() {
+		return false
+	}
+	if errors.Is(err, ErrActiveCredentialNotFound) || errors.Is(err, ErrOAuthInvalidGrant) {
+		return true
+	}
+	return isLegacyUnrecoverableRefreshError(err)
+}
+
+// Older providers may only supply an application error or a plain message.
+func isLegacyUnrecoverableRefreshError(err error) bool {
 	var richErr *goerrors.Error
 	if goerrors.As(err, &richErr) {
 		switch richErr.Category {

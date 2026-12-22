@@ -58,6 +58,12 @@ Included secret provider implementations:
 - Webhook delivery processing uses explicit claim state transitions (`pending/retry_ready -> processing -> processed|dead`) to support retry safe recovery.
 - Runbook: `docs/runbooks/services_failure_modes.md`
 
+### Credential and refresh errors
+
+Use `errors.Is(err, core.ErrActiveCredentialNotFound)` to identify an empty active-credential lookup. The SQL store returns database errors separately. Use `errors.Is(err, core.ErrOAuthInvalidGrant)` for an explicit OAuth `invalid_grant` response. For the original OAuth code and HTTP status, use `errors.AsType[*core.OAuthTokenError](err)`. Treat provider descriptions as private diagnostics.
+
+`RunRefreshWithRetry` stops on a confirmed missing credential or invalid grant and requests reauthentication. HTTP 408, 429 and 5xx token responses and OAuth `temporarily_unavailable` or `server_error` keep the retry budget. Existing provider error categories, codes and legacy messages remain supported. The default mapper preserves these causes through wrapping. Custom error mappers should retain the original cause.
+
 ## Built-in Providers
 
 Factory functions are exported at package root:

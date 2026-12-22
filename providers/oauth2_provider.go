@@ -445,30 +445,18 @@ func decodeTokenResponse(response *http.Response) (tokenEndpointPayload, error) 
 	if err != nil {
 		return tokenEndpointPayload{}, fmt.Errorf("providers: decode token response: %w", err)
 	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return tokenEndpointPayload{}, fmt.Errorf(
-			"providers: token endpoint error (%d): %s",
-			response.StatusCode,
-			describeTokenError(payload),
-		)
-	}
-	if payload.ErrorCode != "" {
-		return tokenEndpointPayload{}, fmt.Errorf("providers: token endpoint error: %s", describeTokenError(payload))
+	failed := response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices
+	if failed || payload.ErrorCode != "" {
+		cause := &core.OAuthTokenError{Code: payload.ErrorCode, StatusCode: response.StatusCode, Description: payload.ErrorDescription}
+		if failed {
+			return tokenEndpointPayload{}, fmt.Errorf("providers: token endpoint error (%d): %w", response.StatusCode, cause)
+		}
+		return tokenEndpointPayload{}, fmt.Errorf("providers: token endpoint error: %w", cause)
 	}
 	if strings.TrimSpace(payload.AccessToken) == "" {
 		return tokenEndpointPayload{}, fmt.Errorf("providers: token endpoint response missing access token")
 	}
 	return payload, nil
-}
-
-func describeTokenError(payload tokenEndpointPayload) string {
-	if strings.TrimSpace(payload.ErrorDescription) != "" {
-		return strings.TrimSpace(payload.ErrorDescription)
-	}
-	if strings.TrimSpace(payload.ErrorCode) != "" {
-		return strings.TrimSpace(payload.ErrorCode)
-	}
-	return "unknown error"
 }
 
 func parseTokenPayload(body []byte, contentType string) (tokenEndpointPayload, error) {
