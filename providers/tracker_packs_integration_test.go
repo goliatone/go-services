@@ -70,8 +70,10 @@ func TestTrackerProviderPacksConformToTypedObservationContract(t *testing.T) {
 			switch {
 			case strings.Contains(body, "teams(first"):
 				return `{"data":{"teams":{"nodes":[{"id":"team-1","key":"ENG","name":"Engineering","updatedAt":"2026-08-21T10:00:00Z"}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}`
+			case strings.Contains(body, "team(id") && strings.Contains(body, "projects(first"):
+				return `{"data":{"team":{"id":"team-1","projects":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}}`
 			case strings.Contains(body, "team(id"):
-				return `{"data":{"team":{"updatedAt":"2026-08-21T10:00:00Z","states":{"nodes":[{"id":"state-1","name":"Todo","type":"unstarted","color":"#fff","updatedAt":"2026-08-21T10:00:00Z"}]},"labels":{"nodes":[]}}}}`
+				return `{"data":{"team":{"id":"team-1","updatedAt":"2026-08-21T10:00:00Z","states":{"nodes":[{"id":"state-1","name":"Todo","type":"unstarted","color":"#fff","updatedAt":"2026-08-21T10:00:00Z"}]},"labels":{"nodes":[]}}}}`
 			case strings.Contains(body, "issues(filter"):
 				return `{"data":{"issues":{"nodes":[{"id":"issue-1","identifier":"ENG-1","title":"Fix it","description":"Details","priority":2,"url":"https://linear.app/acme/issue/ENG-1","updatedAt":"2026-08-21T10:01:00Z","state":{"id":"state-1","name":"Todo","type":"unstarted"},"assignee":null,"labels":{"nodes":[]},"team":{"id":"team-1","key":"ENG","name":"Engineering"}}],"pageInfo":{"hasNextPage":false,"endCursor":""}}}}`
 			default:
