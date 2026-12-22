@@ -35,6 +35,44 @@ const (
 	ServiceErrorInternal                = "SERVICE_INTERNAL_ERROR"
 )
 
+var (
+	// ErrActiveCredentialNotFound indicates a successful lookup with no active credential.
+	ErrActiveCredentialNotFound = errors.New("active credential not found")
+	// ErrOAuthInvalidGrant identifies an explicit invalid_grant token response.
+	ErrOAuthInvalidGrant = errors.New("invalid_grant")
+)
+
+// OAuthTokenError preserves the token endpoint's machine-readable error independently
+// of its diagnostic description. The fields are internal to the error chain.
+type OAuthTokenError struct {
+	Code        string `json:"-"`
+	StatusCode  int    `json:"-"`
+	Description string `json:"-"`
+}
+
+func (e *OAuthTokenError) Error() string {
+	if e == nil {
+		return "unknown error"
+	}
+	if description := strings.TrimSpace(e.Description); description != "" {
+		return description
+	}
+	if code := strings.TrimSpace(e.Code); code != "" {
+		return code
+	}
+	return "unknown error"
+}
+
+func (e *OAuthTokenError) Is(target error) bool {
+	return e != nil && target == ErrOAuthInvalidGrant && e.Code == "invalid_grant"
+}
+
+func (e *OAuthTokenError) isTransient() bool {
+	return e.StatusCode == http.StatusRequestTimeout || e.StatusCode == http.StatusTooManyRequests ||
+		e.StatusCode >= http.StatusInternalServerError ||
+		e.Code == "temporarily_unavailable" || e.Code == "server_error"
+}
+
 type serviceErrorConvertible interface {
 	error
 	ToServiceError() *goerrors.Error
@@ -47,10 +85,21 @@ func serviceErrorMapper(err error) *goerrors.Error {
 	if mapped, ok := mapStructuredServiceError(err); ok {
 		return mapped
 	}
-	if mapped := mapServiceErrorMessage(err); mapped != nil {
-		return mapped
+	mapped := mapServiceErrorMessage(err)
+	if mapped == nil {
+		mapped = ensureServiceErrorEnvelope(goerrors.MapToError(err, goerrors.DefaultErrorMappers()))
 	}
-	return ensureServiceErrorEnvelope(goerrors.MapToError(err, goerrors.DefaultErrorMappers()))
+	// Keep existing public codes and messages. Some legacy mappers classify
+	// by text and construct a new error without retaining its cause.
+	if mapped.Source == nil && isCredentialError(err) {
+		mapped.Source = err
+	}
+	return mapped
+}
+
+func isCredentialError(err error) bool {
+	_, tokenError := errors.AsType[*OAuthTokenError](err)
+	return tokenError || errors.Is(err, ErrActiveCredentialNotFound) || errors.Is(err, ErrOAuthInvalidGrant)
 }
 
 func mapStructuredServiceError(err error) (*goerrors.Error, bool) {

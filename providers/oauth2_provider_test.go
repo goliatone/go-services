@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -312,4 +314,84 @@ func mustJWTToken(claims map[string]any) string {
 	}
 	encodedPayload := base64.RawURLEncoding.EncodeToString(payload)
 	return header + "." + encodedPayload + ".signature"
+}
+
+// Exercise the real token decoder and default service mapper together.
+type refreshEndpoint struct {
+	status      int
+	contentType string
+	body        string
+	recover     bool
+	calls       int
+}
+
+func (e *refreshEndpoint) Do(*http.Request) (*http.Response, error) {
+	e.calls++
+	status, contentType, body := e.status, e.contentType, e.body
+	if e.recover && e.calls == 2 {
+		status, contentType, body = http.StatusOK, "application/json", `{"access_token":"renewed","expires_in":3600}`
+	}
+	return &http.Response{
+		StatusCode: status, Header: http.Header{"Content-Type": {contentType}},
+		Body: io.NopCloser(strings.NewReader(body)),
+	}, nil
+}
+
+func TestOAuthRefreshRetryClassification(t *testing.T) {
+	for _, tt := range []struct {
+		name              string
+		status            int
+		contentType, body string
+		attempts          int
+		recover           bool
+	}{
+		{"invalid grant", 400, "application/json", `{"error":"invalid_grant"}`, 1, false},
+		{"opaque description", 400, "application/json", `{"error":"invalid_grant","error_description":"Authorization is no longer active"}`, 1, false},
+		{"form response", 400, "application/x-www-form-urlencoded", "error=invalid_grant&error_description=refresh+token+is+invalid", 1, false},
+		{"error in success response", 200, "application/json", `{"error":"invalid_grant"}`, 1, false},
+		{"transient then success", 503, "application/json", `{"error":"temporarily_unavailable","error_description":"token expired"}`, 2, true},
+		{"rate limit", 429, "application/json", `{"error":"temporarily_unavailable"}`, 3, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			endpoint := &refreshEndpoint{status: tt.status, contentType: tt.contentType, body: tt.body, recover: tt.recover}
+			provider, err := NewOAuth2Provider(OAuth2Config{
+				ID:           "synthetic",
+				AuthURL:      "https://example.invalid/auth",
+				TokenURL:     "https://example.invalid/token",
+				ClientID:     "synthetic",
+				ClientSecret: "synthetic",
+				HTTPClient:   endpoint,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			registry := core.NewProviderRegistry()
+			if registerErr := registry.Register(provider); registerErr != nil {
+				t.Fatal(registerErr)
+			}
+			svc, err := core.NewService(core.Config{},
+				core.WithRegistry(registry),
+				core.WithRefreshBackoffScheduler(core.ExponentialBackoffScheduler{Initial: time.Millisecond}),
+			)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := svc.RunRefreshWithRetry(t.Context(), core.RefreshRequest{
+				ProviderID: "synthetic", ConnectionID: "test-connection",
+				Credential: &core.ActiveCredential{ConnectionID: "test-connection", RefreshToken: "synthetic"},
+			}, core.RefreshRunOptions{MaxAttempts: 3})
+			if endpoint.calls != tt.attempts || result.Attempts != tt.attempts {
+				t.Fatalf("got %d calls and %d attempts, want %d", endpoint.calls, result.Attempts, tt.attempts)
+			}
+			if err != nil {
+				token, ok := errors.AsType[*core.OAuthTokenError](err)
+				if !ok || token.StatusCode != tt.status || errors.Is(err, core.ErrOAuthInvalidGrant) != (tt.attempts == 1) {
+					t.Fatalf("lost token response classification: %v", err)
+				}
+			}
+			if (err == nil) != tt.recover || result.PendingReauth == tt.recover {
+				t.Fatalf("unexpected refresh result %+v, error %v", result, err)
+			}
+		})
+	}
 }

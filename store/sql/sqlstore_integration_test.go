@@ -66,6 +66,34 @@ func TestMigrationSmokeApplySQLite(t *testing.T) {
 	}
 }
 
+func TestActiveCredentialNotFound(t *testing.T) {
+	client, cleanup := newSQLiteClient(t)
+	defer cleanup()
+	factory, err := sqlstore.NewRepositoryFactoryFromPersistence(client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := factory.CredentialStore()
+	_, err = store.GetActiveByConnection(t.Context(), "test-id")
+	if !errors.Is(err, core.ErrActiveCredentialNotFound) || err.Error() != `sqlstore: active credential not found for connection "test-id"` {
+		t.Fatalf("unexpected empty lookup: %v", err)
+	}
+	svc, err := core.NewService(core.Config{}, core.WithCredentialStore(store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.EnsureCredentialFresh(t.Context(), core.EnsureCredentialFreshRequest{ConnectionID: "test-id"})
+	if !errors.Is(err, core.ErrActiveCredentialNotFound) || result.RefreshAttempted {
+		t.Fatalf("unexpected freshness outcome: attempted=%v err=%v", result.RefreshAttempted, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = store.GetActiveByConnection(ctx, "test-id")
+	if err == nil || errors.Is(err, core.ErrActiveCredentialNotFound) {
+		t.Fatalf("cancelled lookup reported as an empty result: %v", err)
+	}
+}
+
 func TestConnectionAndCredentialStores_EnforceVersioningAndUniqueness(t *testing.T) {
 	ctx := context.Background()
 	client, cleanup := newSQLiteClient(t)

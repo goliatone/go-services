@@ -125,7 +125,7 @@ func (s *CredentialStore) GetActiveByConnection(ctx context.Context, connectionI
 		return core.Credential{}, err
 	}
 	if len(records) == 0 {
-		return core.Credential{}, fmt.Errorf("sqlstore: active credential not found for connection %q", connectionID)
+		return core.Credential{}, fmt.Errorf("sqlstore: %w for connection %q", core.ErrActiveCredentialNotFound, connectionID)
 	}
 	return records[0].toDomain(), nil
 }

@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -9,6 +11,32 @@ import (
 
 	goerrors "github.com/goliatone/go-errors"
 )
+
+func TestRefreshErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		err      error
+		terminal bool
+	}{
+		{"wrapped missing credential", fmt.Errorf("lookup: %w", ErrActiveCredentialNotFound), true},
+		{"wrapped invalid grant", fmt.Errorf("refresh: %w", ErrOAuthInvalidGrant), true},
+		{"timeout", &OAuthTokenError{StatusCode: 408, Description: "token expired"}, false},
+		{"server failure", &OAuthTokenError{StatusCode: 503, Description: "token expired"}, false},
+		{"temporary code", &OAuthTokenError{StatusCode: 400, Code: "temporarily_unavailable", Description: "token expired"}, false},
+		{"legacy category", goerrors.New("reconnect", goerrors.CategoryAuth), true},
+		{"legacy code", goerrors.New("reconnect", goerrors.CategoryExternal).WithTextCode("TOKEN_EXPIRED"), true},
+		{"unrelated missing record", errors.New("configuration not found"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isUnrecoverableRefreshError(serviceErrorMapper(tc.err)); got != tc.terminal {
+				t.Fatalf("unrecoverable = %t, want %t", got, tc.terminal)
+			}
+		})
+	}
+	if !isUnrecoverableRefreshError(errors.New("legacy provider: invalid refresh token")) {
+		t.Fatal("lost plain provider error compatibility")
+	}
+}
 
 func TestRunRefreshWithRetry_RetriesAndSucceeds(t *testing.T) {
 	ctx := context.Background()

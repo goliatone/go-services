@@ -370,18 +370,13 @@ func decodeClientCredentialsResponse(response *http.Response) (clientCredentials
 	if err != nil {
 		return clientCredentialsTokenPayload{}, fmt.Errorf("auth: oauth2 client credentials decode token response: %w", err)
 	}
-	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return clientCredentialsTokenPayload{}, fmt.Errorf(
-			"auth: oauth2 client credentials token endpoint error (%d): %s",
-			response.StatusCode,
-			describeClientCredentialsError(payload),
-		)
-	}
-	if payload.ErrorCode != "" {
-		return clientCredentialsTokenPayload{}, fmt.Errorf(
-			"auth: oauth2 client credentials token endpoint error: %s",
-			describeClientCredentialsError(payload),
-		)
+	failed := response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices
+	if failed || payload.ErrorCode != "" {
+		cause := &core.OAuthTokenError{Code: payload.ErrorCode, StatusCode: response.StatusCode, Description: payload.ErrorDescription}
+		if failed {
+			return clientCredentialsTokenPayload{}, fmt.Errorf("auth: oauth2 client credentials token endpoint error (%d): %w", response.StatusCode, cause)
+		}
+		return clientCredentialsTokenPayload{}, fmt.Errorf("auth: oauth2 client credentials token endpoint error: %w", cause)
 	}
 	if strings.TrimSpace(payload.AccessToken) == "" {
 		return clientCredentialsTokenPayload{}, fmt.Errorf(
@@ -454,16 +449,6 @@ func parseClientCredentialScopes(value string) []string {
 	}
 	parts := strings.Fields(strings.ReplaceAll(trimmed, ",", " "))
 	return normalizeValues(parts)
-}
-
-func describeClientCredentialsError(payload clientCredentialsTokenPayload) string {
-	if strings.TrimSpace(payload.ErrorDescription) != "" {
-		return strings.TrimSpace(payload.ErrorDescription)
-	}
-	if strings.TrimSpace(payload.ErrorCode) != "" {
-		return strings.TrimSpace(payload.ErrorCode)
-	}
-	return "unknown error"
 }
 
 func parseClientCredentialsTokenPayload(body []byte, contentType string) (clientCredentialsTokenPayload, error) {
