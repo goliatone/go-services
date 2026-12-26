@@ -909,47 +909,6 @@ function version:check {
 ##
 ## -----
 ##
-## adapters:featuregate:sync
-##
-## Keep the adapters/featuregate module's go-auth requirement
-## in sync with the release tag.
-##
-## Arguments:
-## @arg 1 {string} tag
-## @flag --tidy Run go mod tidy (use after tag is published)
-function adapters:featuregate:sync {
-    local tag=${1}
-    shift
-
-    if [ -z "$tag" ]; then
-        exit 1
-    fi
-
-    if [ ! -f "adapters/featuregate/go.mod" ]; then
-        return 0
-    fi
-
-    (cd adapters/featuregate && go mod edit -require=github.com/goliatone/go-auth@v${tag})
-
-    local run_tidy=0
-    while [[ "$#" -gt 0 ]]; do
-        case "$1" in
-            --tidy)
-                run_tidy=1
-            ;;
-        esac
-        shift
-    done
-
-    if [ "$run_tidy" -eq 1 ]; then
-        (cd adapters/featuregate && go mod tidy)
-    fi
-}
-
-
-##
-## -----
-##
 ## release
 ##
 ## Bump our current version, create a git tag
@@ -959,67 +918,38 @@ function adapters:featuregate:sync {
 ## @arg 1 {string} [level=patch]
 ##        Accepted major, minor, patch
 function release {
-    local tag
-    local level
-    local message
-    local current_branch
+    local level=${1:-patch} tag message branch changes
+    case "$level" in
+        patch|minor|major) ;;
+        *) echo "Expected patch, minor or major" >&2; return 2 ;;
+    esac
 
-    current_branch=$(git rev-parse --abbrev-ref HEAD)
-    if [[ "${current_branch}" != "${GIT_MAIN}" ]]; then
-        log E "Release must run on ${GIT_MAIN}; current branch is ${current_branch}"
-        exit 1
+    branch=$(git symbolic-ref --short HEAD) || return 1
+    if [ "$branch" != "$GIT_MAIN" ]; then
+        echo "Release must run on $GIT_MAIN" >&2
+        return 1
     fi
-
-    # Fetch all changes from origin
-    git fetch --all
-    # Make sure we have the latest version file
-    git checkout origin/main -- ".version"
-
-    # Pull tags to make sure we have
-    if ! git pull --tags -f; then
-        echo "error: git pull failed."
-        echo "error: please resolve conflicts or stash local changes."
-        exit 1
+    changes=$(git status --porcelain --untracked-files=no) || return 1
+    if [ -n "$changes" ]; then
+        echo "Commit or stash tracked changes before release." >&2
+        return 1
     fi
+    git fetch origin "$branch" --tags || return 1
+    git merge --ff-only "origin/$branch" || return 1
 
-    level=${1:-"patch"}
-
-    # Bump our version
-    tag=$(version:bump "${level}")
-
-    # Set message: default to New major|minor|patch release: vx.x.x
+    tag=$(version:bump "$level") || return 1
     message=${2:-"New ${level} release: v${tag}"}
-
-    # Update version file
-    version:set "${tag}"
-
-    # Sync adapter module to the new tag
-    adapters:featuregate:sync "${tag}"
-
-    # Add updated version file to git
-    git add "${VERSION_FILE}"
-    if [ -f "adapters/featuregate/go.mod" ]; then
-        git add adapters/featuregate/go.mod
-        if [ -f "adapters/featuregate/go.sum" ]; then
-            git add adapters/featuregate/go.sum
-        fi
+    if git rev-parse -q --verify "refs/tags/v$tag" >/dev/null; then
+        echo "Release tag already exists: v$tag" >&2
+        return 1
     fi
-    git commit -m "Bump version: v${tag}"
 
-    # Create a new tag
-    git tag -a "v${tag}" -m "${message}"
-    git tag -a "adapters/featuregate/v${tag}" -m "Featuregate adapter release: v${tag}"
-
-    # Push tags and trigger release 🚀 🥳
-    git push --tags
-    git push
-
-    # Generate changelog
-    git cliff --output CHANGELOG.md
-    git add CHANGELOG.md
-    git commit -m "docs: update changelog for v${tag}"
-
-    git push
+    version:set "$tag" || return 1
+    git cliff --tag "v$tag" --output CHANGELOG.md || return 1
+    git add -- "$VERSION_FILE" CHANGELOG.md || return 1
+    git commit -m "Bump version: v$tag" || return 1
+    git tag -a "v$tag" -m "$message" || return 1
+    git push --atomic origin "HEAD:$branch" "refs/tags/v$tag" || return 1
 }
 
 ##########################################
