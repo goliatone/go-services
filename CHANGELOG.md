@@ -1,46 +1,54 @@
 # Changelog
 
+# [0.16.0](https://github.com/goliatone/go-services/compare/v0.15.3...v0.16.0) - (2026-12-26)
+
+## <!-- 3 -->📚 Documentation
+
+- Update changelog for v0.15.3 ([ad04c79](https://github.com/goliatone/go-services/commit/ad04c79bce0e4f32653a2f149fc0b3bce3c6404e))  - (goliatone)
+
+## <!-- 7 -->⚙️ Miscellaneous Tasks
+
+- Align Bun dependencies and publish release refs atomically ([f689d7f](https://github.com/goliatone/go-services/commit/f689d7fcc170faaa434a68c8d5a91dda9607c672))  - (goliatone)
+
 # [0.15.3](https://github.com/goliatone/go-services/compare/v0.15.2...v0.15.3) - (2026-12-22)
 
-## Fixes
+## <!-- 1 -->🐛 Bug Fixes
 
-- Stop retrying a refresh when the active credential is missing or the OAuth endpoint rejects the grant. Preserve retries for temporary provider errors, including HTTP 408, 429 and 5xx responses.
-- Preserve the original OAuth error code and HTTP status even when the provider supplies a description. Keep cancelled or failed database reads distinct from a missing credential.
+- Preserve credential and OAuth errors across refresh retries ([62e794f](https://github.com/goliatone/go-services/commit/62e794f42a53b5ac0650bfe727e14c92bb8ddb48))  - (goliatone)
 
-## Compatibility
+## <!-- 13 -->📦 Bumps
 
-Existing service interfaces, public error formats and dependency versions are unchanged. No database migration is required. Callers can use `errors.Is` with `core.ErrActiveCredentialNotFound` and `core.ErrOAuthInvalidGrant`, or `errors.As` with `*core.OAuthTokenError`. Custom error mappers should preserve the original cause.
+- Bump version: v0.15.3 ([9a21f73](https://github.com/goliatone/go-services/commit/9a21f732c205e18bfdc92b584d8e680a226a92c9))  - (goliatone)
+
+## <!-- 30 -->📝 Other
+
+- PR [#1](https://github.com/goliatone/go-services/pull/1): OAuth refresh retries and preserve credential error causes ([f399602](https://github.com/goliatone/go-services/commit/f399602bce6f9ad04bb443125eff569957ac8f21))  - (goliatone)
+
+## <!-- 6 -->🧪 Testing
+
+- **providers:** Return the selected Linear team in schema and project fixtures ([990aa75](https://github.com/goliatone/go-services/commit/990aa750c2e47ec5c8191ec55e60b49f110196cb))  - (goliatone)
 
 # [0.15.2](https://github.com/goliatone/go-services/compare/v0.15.1...v0.15.2) - (2026-11-15)
 
-## Fixes
+## <!-- 1 -->🐛 Bug Fixes
 
-- Clear the Linear issue continuation cursor when the final page is reached, so the next scan starts at the newest issues.
-- Preserve opaque cursors for unfinished pages and cover repeated scans with a focused synthetic regression.
-
-## Upgrade notes
-
-- Consumers must discard previously stored terminal cursors. CTX handles ambiguous legacy checkpoints by restarting the scan once through its existing mirror deduplication.
+- Clear terminal Linear cursors and release v0.15.2 ([515ccc7](https://github.com/goliatone/go-services/commit/515ccc7db77a8f86f9a065bed4b265f353ea0234))  - (goliatone)
 
 # [0.15.1](https://github.com/goliatone/go-services/compare/v0.15.0...v0.15.1) - (2026-11-15)
 
-## Fixes
+## <!-- 1 -->🐛 Bug Fixes
 
-- Use the GraphQL ID type for the Linear issue-filter team variable so ordinary issue imports pass schema validation.
-- Cover the filter type, selected team, page limit and opaque cursor with a focused synthetic regression. Direct team lookups and mutation contracts are unchanged.
+- Correct Linear import filter and release v0.15.1 ([4be56c4](https://github.com/goliatone/go-services/commit/4be56c4f120f224cb84040463df35e9ef0237525))  - (goliatone)
 
 # [0.15.0](https://github.com/goliatone/go-services/compare/v0.14.0...v0.15.0) - (2026-11-15)
 
-## Features
+## <!-- 0 -->🚀 Features
 
-- Add optional `TrackerIssuePatchProvider` v1 for explicit single-field updates to ordinary Linear issues: title, full description, or native state.
-- Add scoped read-only inspection, optimistic revision/value/schema checks, terminal auto-close safeguards, and one-dispatch mutation/read-back.
-- Distinguish acknowledged confirmation, desired-state observation, pre-dispatch conflict, failed delivery, and unknown outcomes. Keep strict updates refused and managed publication unchanged.
+- Add reviewed Linear issue patch API and release v0.15.0 ([ef74f2e](https://github.com/goliatone/go-services/commit/ef74f2eb5864be0123ed7482bc9387af98a64778))  - (goliatone)
 
-## Limits
+## <!-- 3 -->📚 Documentation
 
-- Updates are non-atomic and may trigger native workflow behavior. Unknown outcomes require read-only recovery; execution metadata does not provide provider-side deduplication.
-- Custom HTTP clients must not retry mutations or follow mutation redirects. Consumer activation remains explicit.
+- Update changelog for v0.14.0 ([6350de5](https://github.com/goliatone/go-services/commit/6350de545d7859d611501f3a4e71ea90f8c4c705))  - (goliatone)
 
 # [0.14.0](https://github.com/goliatone/go-services/compare/v0.13.0...v0.14.0) - (2026-11-15)
 
